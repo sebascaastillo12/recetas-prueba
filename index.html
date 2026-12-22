@@ -16,7 +16,7 @@ const TOTAL = 80;
     di("Control " + u + ": " + await fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => "HA LLEGADO (control fallido)", () => "bloqueado (correcto)"));
   // 1. Ocupa las seis conexiones que el navegador permite con este dominio: seis audios sin volumen.
   const audios = [];
-  for (let i = 0; i < 6; i++) { const a = new Audio(); a.muted = true; a.preload = "auto"; a.src = "/sonido.wav?n=" + i; a.onplaying = () => { a.listo = true; }; a.play().catch((e) => di("audio: " + e.name)); audios.push(a); }
+  for (let i = 0; i < 6; i++) { const a = new Audio(); a.muted = true; a.preload = "auto"; a.src = "/sonido.wav?n=" + i + "&u=" + Date.now(); a.onplaying = () => { a.listo = true; }; a.play().catch((e) => di("audio: " + e.name)); audios.push(a); }
   for (let i = 0; i < 80 && audios.some((a) => !a.listo); i++) await espera(250);
   const ocupadas = audios.filter((a) => a.listo).length;
   di("Conexiones ocupadas: " + ocupadas + " de 6");
