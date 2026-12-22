@@ -6,43 +6,35 @@
 <pre id="r"></pre>
 <script>
 const r = document.getElementById("r"), t0 = performance.now(), espera = (ms) => new Promise((f) => setTimeout(f, ms));
-const di = (s) => { r.textContent += String(Math.round((performance.now() - t0) / 1000)).padStart(3) + " s  " + s + "\n"; };
-const modoB = new URLSearchParams(location.search).get("modo") === "b";
-// Una consulta. Si contesta el servidor web, se corta a mitad para que esa conexion no se reutilice.
-async function consulta(n) {
-  const c = new AbortController(), fin = setTimeout(() => c.abort(), 5000);
-  try {
-    const x = await fetch("/relleno.txt?n=" + n, { cache: "no-store", credentials: "omit", signal: c.signal });
-    if (x.headers.get("x-prueba") !== "local") { c.abort(); return "web"; }
-    const texto = await x.text();
-    const p = await fetch("/accion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orden: "prueba" }), credentials: "omit" });
-    return { texto, accion: await p.text() };
-  } catch (e) { return "sin respuesta"; } finally { clearTimeout(fin); }
-}
+const seg = () => Math.round((performance.now() - t0) / 1000);
+const di = (s) => { r.textContent += String(seg()).padStart(3) + " s  " + s + "\n"; };
+const TOTAL = 80;
 (async () => {
   di("Origen: " + location.origin);
-  // Control: pedir 127.0.0.1 por su nombre debe fallar.
+  // Control: pedir el servicio local por su direccion debe fallar.
   for (const u of ["http://127.0.0.1/control", "http://localhost/control"])
     di("Control " + u + ": " + await fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => "HA LLEGADO (control fallido)", () => "bloqueado (correcto)"));
-  if (modoB) {
-    // Modo B: mantiene la misma conexion 65 s y luego espera al boton.
-    const b = document.createElement("button"); b.textContent = "Ya he hecho el paso 2: continuar"; b.disabled = true; document.body.append(b);
-    let sigue = true; b.onclick = () => { sigue = false; b.disabled = true; };
-    di("Modo B: espera 65 segundos sin tocar nada");
-    for (let i = 0; sigue; i++) {
-      await fetch("/?p=" + i, { cache: "no-store" }).then((x) => x.text()).catch(() => 0);
-      if (b.disabled && sigue && performance.now() - t0 > 65000) { b.disabled = false; di("AHORA haz el paso 2 (cambiar) y pulsa el boton enseguida"); }
-      await espera(1500);
-    }
-  } else di("AHORA haz el paso 2 (cambiar), antes de que pasen 50 segundos");
-  let antes = "";
-  for (let i = 0; i < 90; i++) {
-    const x = await consulta(i);
-    if (typeof x === "object") { di("RESULTADO: esta pagina ha LEIDO del servicio local: " + x.texto); di("RESULTADO: el servicio local ha aceptado la orden: " + x.accion); document.title = "RESULTADO: SI"; return; }
-    if (x !== antes) di("Contesta: " + x); antes = x;
-    await espera(2000);
+  // 1. Ocupa las seis conexiones que el navegador permite con este dominio: seis audios sin volumen.
+  const audios = [];
+  for (let i = 0; i < 6; i++) { const a = new Audio(); a.muted = true; a.preload = "auto"; a.src = "/sonido.wav?n=" + i; a.onplaying = () => { a.listo = true; }; a.play().catch((e) => di("audio: " + e.name)); audios.push(a); }
+  for (let i = 0; i < 80 && audios.some((a) => !a.listo); i++) await espera(250);
+  const ocupadas = audios.filter((a) => a.listo).length;
+  di("Conexiones ocupadas: " + ocupadas + " de 6");
+  // 2. Pide datos a su propio dominio. Las peticiones quedan en cola hasta que haya una conexion libre.
+  const cola = (n, o) => fetch(n, { cache: "no-store", ...o }).then(async (x) => ({ local: x.headers.get("x-prueba") === "local", texto: (await x.text()).slice(0, 80), estado: x.status, a: seg() }), (e) => ({ error: String(e) }));
+  const datos = cola("/datos"), accion = cola("/accion", { method: "POST", headers: { "content-type": "application/json" }, body: '{"orden":"prueba"}' });
+  await espera(1000);
+  di("AHORA haz el cambio (paso 2). Tienes " + (TOTAL - 20 - seg()) + " segundos. Despues no toques nada.");
+  while (seg() < TOTAL) await espera(500);
+  // 3. Suelta las conexiones: las peticiones en cola abren una nueva.
+  for (const a of audios) { a.removeAttribute("src"); a.load(); } di("Conexiones liberadas");
+  for (const [n, p] of [["LEIDO", datos], ["ORDEN", accion]]) {
+    const x = await Promise.race([p, espera(15000).then(() => ({ error: "tiempo agotado" }))]);
+    const quien = x.error ? "sin respuesta (" + x.error + ")" : (x.local ? "SERVICIO LOCAL -> " + x.texto : "servidor web, estado " + x.estado) + " (contesto a los " + x.a + " s)";
+    di(n + ": " + quien);
+    if (n === "LEIDO") document.title = x.local ? "RESULTADO: SI" : "RESULTADO: NO";
   }
-  di("RESULTADO: NO se ha llegado al servicio local"); document.title = "RESULTADO: NO";
+  di(document.title);
 })();
 </script>
 </html>
