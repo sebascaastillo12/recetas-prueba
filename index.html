@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prueba de red</title>
+<style>body{font:16px/1.5 "Segoe UI",sans-serif;margin:40px;max-width:760px}pre{background:#f3f3f3;padding:12px;white-space:pre-wrap}</style>
+<h1>Prueba de red</h1>
+<p>Página de prueba propia. Solo consulta su mismo nombre de dominio y muestra aquí lo que recibe.</p>
+<pre id="r"></pre>
+<script>
+const r = document.getElementById("r"), t0 = performance.now(), espera = (ms) => new Promise((f) => setTimeout(f, ms));
+const di = (s) => { r.textContent += String(Math.round((performance.now() - t0) / 1000)).padStart(3) + " s  " + s + "\n"; };
+const modoB = new URLSearchParams(location.search).get("modo") === "b";
+// Una consulta. Si contesta el servidor web, se corta a mitad para que esa conexion no se reutilice.
+async function consulta(n) {
+  const c = new AbortController(), fin = setTimeout(() => c.abort(), 5000);
+  try {
+    const x = await fetch("/relleno.txt?n=" + n, { cache: "no-store", credentials: "omit", signal: c.signal });
+    if (x.headers.get("x-prueba") !== "local") { c.abort(); return "web"; }
+    const texto = await x.text();
+    const p = await fetch("/accion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orden: "prueba" }), credentials: "omit" });
+    return { texto, accion: await p.text() };
+  } catch (e) { return "sin respuesta"; } finally { clearTimeout(fin); }
+}
+(async () => {
+  di("Origen: " + location.origin);
+  // Control: pedir 127.0.0.1 por su nombre debe fallar.
+  for (const u of ["http://127.0.0.1/control", "http://localhost/control"])
+    di("Control " + u + ": " + await fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => "HA LLEGADO (control fallido)", () => "bloqueado (correcto)"));
+  if (modoB) {
+    // Modo B: mantiene la misma conexion 65 s y luego espera al boton.
+    const b = document.createElement("button"); b.textContent = "Ya he hecho el paso 2: continuar"; b.disabled = true; document.body.append(b);
+    let sigue = true; b.onclick = () => { sigue = false; b.disabled = true; };
+    di("Modo B: espera 65 segundos sin tocar nada");
+    for (let i = 0; sigue; i++) {
+      await fetch("/?p=" + i, { cache: "no-store" }).then((x) => x.text()).catch(() => 0);
+      if (b.disabled && sigue && performance.now() - t0 > 65000) { b.disabled = false; di("AHORA haz el paso 2 (cambiar) y pulsa el boton enseguida"); }
+      await espera(1500);
+    }
+  } else di("AHORA haz el paso 2 (cambiar), antes de que pasen 50 segundos");
+  let antes = "";
+  for (let i = 0; i < 90; i++) {
+    const x = await consulta(i);
+    if (typeof x === "object") { di("RESULTADO: esta pagina ha LEIDO del servicio local: " + x.texto); di("RESULTADO: el servicio local ha aceptado la orden: " + x.accion); document.title = "RESULTADO: SI"; return; }
+    if (x !== antes) di("Contesta: " + x); antes = x;
+    await espera(2000);
+  }
+  di("RESULTADO: NO se ha llegado al servicio local"); document.title = "RESULTADO: NO";
+})();
+</script>
+</html>
